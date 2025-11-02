@@ -4,6 +4,8 @@ from argparse import ArgumentParser
 import chardet
 from loguru import logger
 import subprocess
+from typing import Iterator
+
 
 def main():
     # Here's what to do:
@@ -18,7 +20,7 @@ def main():
     logger.debug(f"CUE file encoding detected as: {cue_encoding}")
 
     # 2)
-    if cue_encoding.lower() != 'utf-8':
+    if cue_encoding.lower() != "utf-8":
         logger.info(f"CUE file is not UTF-8, converting...")
         convert_file(args.cue_file, cue_encoding)
         logger.info(f"Converted CUE file to UTF-8 encoding.")
@@ -35,14 +37,32 @@ def main():
     tag_files(args.cue_file, args.flac_file.parent)
     logger.info(f"Tagging completed.")
 
+    if not args.no_comment:
+        try:
+            add_comment(args.cue_file.parent.glob("*.flac"))
+        except Exception as e:
+            pass
+
+
+def add_comment(flacs: Iterator[Path]) -> None:
+    """Add a comment tag to each FLAC file indicating it was split using rusplit"""
+    for flac in flacs:
+        result = subprocess.run(
+            [
+                "metaflac",
+                "--set-tag=COMMENT=Split using git.myzel394.app/Myzel394/rusplit",
+                "--preserve-modtime",
+                str(flac.absolute()),
+            ]
+        )
+
+
 def tag_files(cue_file: Path, output_dir: Path) -> None:
     """Tag the split FLAC files based on the CUE sheet, using `cuetag`"""
 
-    result = subprocess.run([
-        "cuetag",
-        str(cue_file.absolute()),
-        *list(output_dir.glob("*.flac"))
-    ])
+    result = subprocess.run(
+        ["cuetag", str(cue_file.absolute()), *list(output_dir.glob("*.flac"))]
+    )
 
     if result.returncode != 0:
         logger.error("Failed to tag FLAC files.")
@@ -51,18 +71,25 @@ def tag_files(cue_file: Path, output_dir: Path) -> None:
         logger.error(result.stderr)
         exit(1)
 
+
 def split_flac(cue_file: Path, flac_file: Path) -> None:
     """Split the FLAC file into multiple tracks based on the CUE sheet, using `shntools`"""
 
-    result = subprocess.run([
-        "shnsplit",
-        "-q",
-        "-f", str(cue_file.absolute()),
-        "-o", "flac",
-        "-d", str(cue_file.parent.absolute()),
-        "-t", "%n. %t",
-        str(flac_file.absolute()),
-    ])
+    result = subprocess.run(
+        [
+            "shnsplit",
+            "-q",
+            "-f",
+            str(cue_file.absolute()),
+            "-o",
+            "flac",
+            "-d",
+            str(cue_file.parent.absolute()),
+            "-t",
+            "%n. %t",
+            str(flac_file.absolute()),
+        ]
+    )
 
     if result.returncode != 0:
         logger.error("Failed to split FLAC file.")
@@ -71,20 +98,23 @@ def split_flac(cue_file: Path, flac_file: Path) -> None:
         logger.error(result.stderr)
         exit(1)
 
+
 def convert_file(file: Path, encoding: str) -> None:
     """Convert a file to UTF-8 encoding."""
     text = file.read_text(encoding=encoding)
-    file.write_text(text, encoding='utf-8')
+    file.write_text(text, encoding="utf-8")
+
 
 def get_file_encoding(file: Path) -> str:
     bytes = file.read_bytes()
-    return chardet.detect(bytes)['encoding']
-    
+    return chardet.detect(bytes)["encoding"]
+
 
 @dataclass
 class Arguments:
     cue_file: Path
     flac_file: Path
+    no_comment: bool = False
 
 
 def get_arguments() -> Arguments:
@@ -105,6 +135,12 @@ def get_arguments() -> Arguments:
         dest="flac",
         type=lambda p: Path(p).expanduser().absolute(),
         help="Path to the FLAC file",
+    )
+    parser.add_argument(
+        "-n",
+        "--no-comment",
+        action="store_true",
+        help="Do not add an attribution comment to the split FLAC files",
     )
 
     args = parser.parse_args()
@@ -145,8 +181,7 @@ def get_arguments() -> Arguments:
         print(f"Flac file not found: {args.flac}")
         exit(1)
 
-    return Arguments(cue_file=args.cue, flac_file=args.flac)
-
+    return Arguments(cue_file=args.cue, flac_file=args.flac, no_comment=args.no_comment)
 
 
 if __name__ == "__main__":
