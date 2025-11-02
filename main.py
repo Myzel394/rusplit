@@ -1,7 +1,85 @@
 from dataclasses import dataclass
 from pathlib import Path
 from argparse import ArgumentParser
+import chardet
+from loguru import logger
+import subprocess
 
+def main():
+    # Here's what to do:
+    # 1) Take .cue and .flac as input
+    # 2) Check if cue is UTF8, if not, convert it
+    # 3) Split flac
+    # 4) Tag files
+
+    # 1)
+    args = get_arguments()
+    cue_encoding = get_file_encoding(args.cue_file)
+    logger.debug(f"CUE file encoding detected as: {cue_encoding}")
+
+    # 2)
+    if cue_encoding.lower() != 'utf-8':
+        logger.info(f"CUE file is not UTF-8, converting...")
+        convert_file(args.cue_file, cue_encoding)
+        logger.info(f"Converted CUE file to UTF-8 encoding.")
+
+    # 3)
+    logger.info(f"Splitting FLAC file...")
+    split_flac(args.cue_file, args.flac_file)
+    logger.info(f"FLAC file split completed.")
+    # Remove the original FLAC file
+    args.flac_file.unlink()
+
+    # 4)
+    logger.info(f"Tagging split files...")
+    tag_files(args.cue_file, args.flac_file.parent)
+    logger.info(f"Tagging completed.")
+
+def tag_files(cue_file: Path, output_dir: Path) -> None:
+    """Tag the split FLAC files based on the CUE sheet, using `cuetag`"""
+
+    result = subprocess.run([
+        "cuetag",
+        str(cue_file.absolute()),
+        *list(output_dir.glob("*.flac"))
+    ])
+
+    if result.returncode != 0:
+        logger.error("Failed to tag FLAC files.")
+        logger.debug(result)
+        logger.error(result.stdout)
+        logger.error(result.stderr)
+        exit(1)
+
+def split_flac(cue_file: Path, flac_file: Path) -> None:
+    """Split the FLAC file into multiple tracks based on the CUE sheet, using `shntools`"""
+
+    result = subprocess.run([
+        "shnsplit",
+        "-q",
+        "-f", str(cue_file.absolute()),
+        "-o", "flac",
+        "-d", str(cue_file.parent.absolute()),
+        "-t", "%n. %t",
+        str(flac_file.absolute()),
+    ])
+
+    if result.returncode != 0:
+        logger.error("Failed to split FLAC file.")
+        logger.debug(result)
+        logger.error(result.stdout)
+        logger.error(result.stderr)
+        exit(1)
+
+def convert_file(file: Path, encoding: str) -> None:
+    """Convert a file to UTF-8 encoding."""
+    text = file.read_text(encoding=encoding)
+    file.write_text(text, encoding='utf-8')
+
+def get_file_encoding(file: Path) -> str:
+    bytes = file.read_bytes()
+    return chardet.detect(bytes)['encoding']
+    
 
 @dataclass
 class Arguments:
@@ -69,17 +147,6 @@ def get_arguments() -> Arguments:
 
     return Arguments(cue_file=args.cue, flac_file=args.flac)
 
-
-def main():
-    # Here's what to do:
-    # 1) Take .cue and .flac as input
-    # 2) Check if cue is UTF8, if not, convert it
-    # 3) Split flac
-    # 4) Tag files
-    # 5) Rename
-    # 6) Move to new CD folder
-    args = get_arguments()
-    print(args)
 
 
 if __name__ == "__main__":
