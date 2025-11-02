@@ -28,6 +28,9 @@
             uv
             python313
 
+            shntool
+            cuetools
+
             just
 
             lolcat
