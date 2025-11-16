@@ -43,6 +43,9 @@
             echo " "
             echo " "
             echo "Welcome to the rusplit development shell!"
+
+            export LD_LIBRARY_PATH="${pkgs.python313}/lib:$LD_LIBRARY_PATH"
+            export DYLD_LIBRARY_PATH="${pkgs.python313}/lib:$DYLD_LIBRARY_PATH"
           '';
         };
       }

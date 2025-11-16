@@ -7,3 +7,9 @@ _default:
 
 format:
   uv run black .
+
+build-binary:
+  uv run pyinstaller main.py
+
+build-docker:
+  docker build . --tag 'rusplit'
