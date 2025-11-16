@@ -1,0 +1,7 @@
+.venv
+dist
+build
+justfile
+flake.nix
+.gitignore
+flake.lock
